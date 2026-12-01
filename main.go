@@ -1,12 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"log"
+	"os"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/imkk000/htopx/internal/gpu"
+	"github.com/imkk000/htopx/internal/report"
 	"github.com/imkk000/htopx/internal/sysinfo"
 	"github.com/imkk000/htopx/internal/ui"
 )
@@ -18,6 +21,7 @@ func main() {
 	kernel := flag.Bool("K", false, "show kernel threads")
 	mini := flag.Bool("m", false, "start in mini mode (totals and top consumers only)")
 	noGPU := flag.Bool("no-gpu", false, "disable NVIDIA GPU monitoring")
+	asJSON := flag.Bool("json", false, "print one mini-mode sample as JSON and exit")
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("htopx: ")
@@ -37,6 +41,12 @@ func main() {
 		}
 		monitor = m
 	}
+	if *asJSON {
+		if err := printJSON(monitor, opts.Delay); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := run(monitor, opts); err != nil {
 		log.Fatal(err)
 	}
@@ -46,4 +56,21 @@ func run(monitor *gpu.Monitor, opts ui.Options) error {
 	defer monitor.Close()
 	_, err := tea.NewProgram(ui.New(sysinfo.NewSampler(), monitor, opts)).Run()
 	return err
+}
+
+func printJSON(monitor *gpu.Monitor, delay time.Duration) error {
+	defer monitor.Close()
+	sampler := sysinfo.NewSampler()
+	if _, err := sampler.Sample(); err != nil {
+		return err
+	}
+	monitor.Sample()
+	time.Sleep(delay)
+	snap, err := sampler.Sample()
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(report.Build(snap, monitor.Sample(), time.Now()))
 }
