@@ -48,6 +48,10 @@ type Snapshot struct {
 	Mem           MemInfo
 	Load          LoadAvg
 	Sensors       Sensors
+	Net           Flow
+	Disk          Flow
+	NetIfaces     []NetIface
+	Disks         []Disk
 	Uptime        time.Duration
 	Procs         []Process
 	Tasks         int
@@ -67,6 +71,8 @@ type Sampler struct {
 	prevTotal cpuTicks
 	prevCores []cpuTicks
 	prevTicks map[tickKey]uint64
+	prevNet   map[string]NetIface
+	prevDisk  map[string]Disk
 	prevAt    time.Time
 	users     map[uint32]string
 }
@@ -114,6 +120,7 @@ func (s *Sampler) Sample() (Snapshot, error) {
 	if !s.prevAt.IsZero() {
 		elapsed = now.Sub(s.prevAt).Seconds()
 	}
+	s.sampleDevices(&snap, elapsed)
 	ticks := make(map[tickKey]uint64, len(s.prevTicks))
 	s.collect(&snap, ticks, elapsed)
 

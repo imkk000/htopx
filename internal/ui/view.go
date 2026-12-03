@@ -1,12 +1,12 @@
 package ui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/imkk000/htopx/internal/gpu"
 )
 
 var helpLines = []string{
@@ -17,9 +17,12 @@ var helpLines = []string{
 	"Swp bar:  [used/cache                           used/total]",
 	"GPU bars: GPU utilization, VRM memory, PWR power draw/cap",
 	"Sensors:  CPU package temp, CPU fan speed, RAM temp (hottest DIMM)",
+	"Net/Dsk:  network rx/tx and disk read/write throughput (physical devices, loopback excluded)",
+	"Net tab:  per interface state, link speed, rx/tx rate and packets/s, totals, errors, drops, addresses",
+	"Disk tab: per disk size, busy%, read/write rate and IOPS, totals, model (dim = virtual device)",
 	"",
 	"   Arrows PgUp PgDn Home End: move selection    Mouse: click to select, header to sort",
-	"   Tab: switch Main / GPU process view",
+	"   Tab Shift-Tab or click a tab: switch Main / GPU / Net / Disk",
 	"   F3 /: search    n: next match              F4 \\: filter by command",
 	"   F5 t: tree view                             F6 > .: next sort column   < ,: previous",
 	"   P: sort CPU%   M: sort MEM%   T: sort TIME   N: sort PID   U: sort GPU%   V: sort GMEM",
@@ -49,11 +52,7 @@ func (m *Model) headerHeight() int {
 		cols = min(cols, n)
 		rows = (n + cols - 1) / cols
 	}
-	height := rows + 3 + 3*len(m.gpus.Devices)
-	if m.gpus.Driver != "" {
-		height++
-	}
-	return height
+	return rows + 4 + 3*len(m.gpus.Devices)
 }
 
 func (m *Model) tableTop() int {
@@ -73,11 +72,15 @@ func (m *Model) View() tea.View {
 		return v
 	}
 	lines := m.headerLines()
-	lines = append(lines, "", m.tabBar(), m.columnHeader())
+	header, body := m.columnHeader, m.tableLines
+	if m.deviceTab() {
+		header, body = m.deviceHeader, m.deviceLines
+	}
+	lines = append(lines, "", m.tabBar(), header())
 	if m.mode == modeHelp {
 		lines = append(lines, m.helpScreen()...)
 	} else {
-		lines = append(lines, m.tableLines()...)
+		lines = append(lines, body()...)
 	}
 	for len(lines) < m.height-1 {
 		lines = append(lines, "")
@@ -90,23 +93,46 @@ func (m *Model) View() tea.View {
 	return v
 }
 
+const tabBarIndent = 2
+
+func (m *Model) tabLabel(t tab) string {
+	switch t {
+	case tabGPU:
+		if n := len(m.gpus.Procs); n > 0 {
+			return gpuLabel + " " + strconv.Itoa(n)
+		}
+		return gpuLabel
+	case tabNet:
+		return "Net " + strconv.Itoa(len(m.sys.NetIfaces))
+	case tabDisk:
+		return "Disk " + strconv.Itoa(len(m.sys.Disks))
+	}
+	return "Main"
+}
+
+func (m *Model) tabAt(x int) (tab, bool) {
+	pos := tabBarIndent
+	for _, t := range m.tabs() {
+		end := pos + ansi.StringWidth(m.tabLabel(t)) + 2
+		if x >= pos && x < end {
+			return t, true
+		}
+		pos = end + 1
+	}
+	return 0, false
+}
+
 func (m *Model) tabBar() string {
-	t := func(name string, active bool) string {
+	tabs := m.tabs()
+	parts := make([]string, 0, len(tabs))
+	for _, t := range tabs {
 		bg, fg := "44", cBlue
-		if active {
+		if t == m.tab {
 			bg, fg = "42", cGreen
 		}
-		return paint(fg+";"+bg, "[") + paint(cBlack+";"+bg, name) + paint(fg+";"+bg, "]")
+		parts = append(parts, paint(fg+";"+bg, "[")+paint(cBlack+";"+bg, m.tabLabel(t))+paint(fg+";"+bg, "]"))
 	}
-	gpuName := gpuLabel
-	if n := len(m.gpus.Procs); n > 0 {
-		gpuName += " " + strconv.Itoa(n)
-	}
-	bar := "  " + t("Main", m.tab == tabMain)
-	if m.gpus.Kind == gpu.KindNone {
-		return bar
-	}
-	return bar + " " + t(gpuName, m.tab == tabGPU)
+	return strings.Repeat(" ", tabBarIndent) + strings.Join(parts, " ")
 }
 
 func (m *Model) arrow() string {
@@ -206,13 +232,15 @@ func (m *Model) footer() string {
 		r, _ := m.selected()
 		s = paint(cBold, "Signal PID "+strconv.Itoa(r.PID)+": ") + fkey("Enter", "TERM ") + fkey("9", "KILL ") +
 			fkey("1", "HUP ") + fkey("2", "INT ") + fkey("s", "STOP ") + fkey("c", "CONT ") + fkey("Esc", "Cancel")
-	default:
+	case modeNormal, modeHelp:
+		if m.deviceTab() {
+			s = fkey("F1", "Help  ") + fkey("F10", "Quit  ") + fkey("Tab", m.nextTab())
+			break
+		}
 		s = fkey("F1", "Help  ") + fkey("F3", "Search") + fkey("F4", "Filter") + fkey("F5", "Tree  ") +
 			fkey("F6", "SortBy") + fkey("F7", "Nice -") + fkey("F8", "Nice +") + fkey("F9", "Kill  ") +
 			fkey("F10", "Quit  ")
-		if m.gpus.Kind != gpu.KindNone {
-			s += fkey("Tab", m.otherTab())
-		}
+		s += fkey("Tab", m.nextTab())
 		if m.filter != "" {
 			s += " " + paint(cBold, "Filter: ") + paint(cYellow, m.filter)
 		}
@@ -223,9 +251,10 @@ func (m *Model) footer() string {
 	return ansi.Truncate(s, m.width, "")
 }
 
-func (m *Model) otherTab() string {
-	if m.tab == tabGPU {
-		return "Main  "
-	}
-	return "GPU   "
+var tabNames = map[tab]string{tabMain: "Main", tabGPU: gpuLabel, tabNet: "Net", tabDisk: "Disk"}
+
+func (m *Model) nextTab() string {
+	tabs := m.tabs()
+	i := max(slices.Index(tabs, m.tab), 0)
+	return padRight(tabNames[tabs[(i+1)%len(tabs)]], 6)
 }

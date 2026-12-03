@@ -17,7 +17,13 @@ type tab int
 const (
 	tabMain tab = iota
 	tabGPU
+	tabNet
+	tabDisk
 )
+
+var deviceTabKeys = map[string]bool{
+	"tab": true, "shift+tab": true, "f1": true, "h": true, "?": true, "m": true,
+}
 
 type mode int
 
@@ -213,15 +219,35 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.mini && key != "m" {
 		return nil
 	}
+	if m.deviceTab() && !deviceTabKeys[key] {
+		return nil
+	}
 	if action, ok := keyActions[key]; ok {
 		action(m)
 	}
 	return nil
 }
 
+func (m *Model) deviceTab() bool {
+	return m.tab == tabNet || m.tab == tabDisk
+}
+
+func (m *Model) tabs() []tab {
+	if m.gpus.Kind == gpu.KindNone {
+		return []tab{tabMain, tabNet, tabDisk}
+	}
+	return []tab{tabMain, tabGPU, tabNet, tabDisk}
+}
+
+func (m *Model) cycleTab(dir int) {
+	tabs := m.tabs()
+	i := max(slices.Index(tabs, m.tab), 0)
+	m.switchTab(tabs[(i+dir+len(tabs))%len(tabs)])
+}
+
 func (m *Model) switchTab(t tab) {
 	m.tab = t
-	if t == tabGPU && m.gpus.Kind == gpu.KindNone {
+	if m.deviceTab() || (t == tabGPU && m.gpus.Kind == gpu.KindNone) {
 		return
 	}
 	if !slices.ContainsFunc(m.columnsFor(t), func(c column) bool { return c.key == m.sortBy }) {
@@ -347,6 +373,11 @@ func (m *Model) handleKill(key string) {
 func (m *Model) handleClick(x, y int) {
 	top := m.tableTop()
 	switch {
+	case y == top-2:
+		if t, ok := m.tabAt(x); ok && t != m.tab {
+			m.switchTab(t)
+		}
+	case m.deviceTab():
 	case y == top-1:
 		cols := m.columns()
 		pos := 0
@@ -391,7 +422,8 @@ var keyActions = func() map[string]func(m *Model) {
 	bindKeys(a, func(m *Model) { m.move(m.pageSize()) }, "pgdown", "ctrl+f", "space")
 	bindKeys(a, func(m *Model) { m.move(-len(m.rows)) }, "home", "g")
 	bindKeys(a, func(m *Model) { m.move(len(m.rows)) }, "end", "G")
-	bindKeys(a, func(m *Model) { m.switchTab((m.tab + 1) % 2) }, "tab", "shift+tab")
+	bindKeys(a, func(m *Model) { m.cycleTab(1) }, "tab")
+	bindKeys(a, func(m *Model) { m.cycleTab(-1) }, "shift+tab")
 	bindKeys(a, func(m *Model) { m.mode = modeHelp }, "f1", "h", "?")
 	bindKeys(a, func(m *Model) { m.mode, m.search = modeSearch, "" }, "f3", "/")
 	bindKeys(a, func(m *Model) { m.findNext(m.search, m.sel+1) }, "n")

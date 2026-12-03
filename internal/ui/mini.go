@@ -27,11 +27,12 @@ type topList struct {
 func (m *Model) miniLines() []string {
 	snap := m.sys
 	half := (m.width - 3) / 2
-	lines := make([]string, 0, 6+2*len(m.gpus.Devices))
+	lines := make([]string, 0, 7+2*len(m.gpus.Devices))
 	lines = append(lines,
 		pair(half, cpuMeter("CPU", 3, half, snap.CPU), kv("Load", fmt.Sprintf("%.2f %.2f %.2f", snap.Load[0], snap.Load[1], snap.Load[2]))),
 		pair(half, memMeter(half, snap.Mem), sensorsLine(snap.Sensors)),
 		pair(half, swapMeter(half, snap.Mem), kv("Up", compactUptime(snap.Uptime))),
+		pair(half, flowLine("Net", "rx", "tx", snap.Net), flowLine("Dsk", "rd", "wr", snap.Disk)),
 	)
 	for _, d := range m.gpus.Devices {
 		lines = append(lines, m.miniGPU(half, d)...)

@@ -20,6 +20,8 @@ type Report struct {
 	CPU           cpuStats    `json:"cpu"`
 	Memory        memoryStats `json:"memory"`
 	Sensors       sensorStats `json:"sensors"`
+	Network       ioStats     `json:"network"`
+	Disk          ioStats     `json:"disk"`
 	GPUKind       string      `json:"gpuKind"`
 	GPUs          []gpuStats  `json:"gpus"`
 	Top           topLists    `json:"top"`
@@ -40,6 +42,17 @@ type memoryStats struct {
 	SwapUsed  uint64 `json:"swapUsed"`
 	ZramData  uint64 `json:"zramData"`
 	ZramRAM   uint64 `json:"zramRAM"`
+}
+
+type ioStats struct {
+	InBytes      uint64  `json:"inBytes"`
+	OutBytes     uint64  `json:"outBytes"`
+	InPerSecond  float64 `json:"inPerSecond"`
+	OutPerSecond float64 `json:"outPerSecond"`
+}
+
+func flowStats(f sysinfo.Flow) ioStats {
+	return ioStats{InBytes: f.In, OutBytes: f.Out, InPerSecond: f.InRate, OutPerSecond: f.OutRate}
 }
 
 type sensorStats struct {
@@ -108,6 +121,8 @@ func Build(snap sysinfo.Snapshot, gpus gpu.Snapshot, now time.Time) Report {
 			ZramRAM:   snap.Mem.ZramRAM * 1024,
 		},
 		Sensors: sensors(snap.Sensors),
+		Network: flowStats(snap.Net),
+		Disk:    flowStats(snap.Disk),
 		GPUKind: kindName(gpus.Kind),
 		GPUs:    make([]gpuStats, 0, len(gpus.Devices)),
 	}

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -183,6 +184,22 @@ func sensorsLine(s sysinfo.Sensors) string {
 	return strings.Join(parts, "  ")
 }
 
+func rate(bytesPerSec float64) string {
+	if bytesPerSec < 1024 {
+		return fmt.Sprintf("%.0fB/s", bytesPerSec)
+	}
+	return humanKiB(uint64(bytesPerSec/1024)) + "/s"
+}
+
+func flowLine(label, in, out string, f sysinfo.Flow) string {
+	return paint(cCyan, label+" ") + paint(cCyan, in+": ") + paint(cBoldGreen, padLeft(rate(f.InRate), 8)) +
+		paint(cCyan, "  "+out+": ") + paint(cBoldRed, padLeft(rate(f.OutRate), 8))
+}
+
+func joinNonEmpty(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "  ")
+}
+
 func (m *Model) driverLine() string {
 	if m.gpus.Driver == "" {
 		return ""
@@ -230,11 +247,9 @@ func (m *Model) headerLines() []string {
 	lines = append(lines,
 		pair(half, memMeter(half, snap.Mem), tasksLine(snap)),
 		pair(half, swapMeter(half, snap.Mem), loadLine(snap)),
-		pair(half, "", uptimeLine(snap)),
+		pair(half, flowLine("Net", "rx", "tx", snap.Net), uptimeLine(snap)),
+		pair(half, flowLine("Dsk", "rd", "wr", snap.Disk), joinNonEmpty(driver, sensorsLine(snap.Sensors))),
 	)
-	if sensors := sensorsLine(snap.Sensors); driver != "" || sensors != "" {
-		lines = append(lines, pair(half, driver, sensors))
-	}
 	lines = append(lines, m.gpuLines(half)...)
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, w, "")
