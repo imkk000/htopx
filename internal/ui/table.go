@@ -161,6 +161,7 @@ var (
 	appleMainColumns  = []column{colPID, colUser, colPri, colNice, colVirt, colRes, colShr, colState, colCPU, colMem, colGPU, colTime}
 	nvidiaGPUColumns  = []column{colPID, colUser, colGPUIdx, colGPUType, colGPU, colGPUMemBW, colEnc, colDec, colGMem, colCPU, colMem, colTime}
 	appleGPUColumns   = []column{colPID, colUser, colGPU, colGPUTime, colCPU, colMem, colTime}
+	drmGPUColumns     = []column{colPID, colUser, colGPUIdx, colGPUType, colGPU, colEnc, colDec, colGMem, colGPUTime, colCPU, colMem, colTime}
 )
 
 func (m *Model) columnsFor(t tab) []column {
@@ -175,6 +176,11 @@ func (m *Model) columnsFor(t tab) []column {
 			return appleGPUColumns
 		}
 		return appleMainColumns
+	case gpu.KindAMD, gpu.KindIntel:
+		if t == tabGPU {
+			return drmGPUColumns
+		}
+		return nvidiaMainColumns
 	}
 	return baseColumns
 }

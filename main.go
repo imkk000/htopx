@@ -20,7 +20,7 @@ func main() {
 	hideThreads := flag.Bool("H", false, "hide user threads")
 	kernel := flag.Bool("K", false, "show kernel threads")
 	mini := flag.Bool("m", false, "start in mini mode (totals and top consumers only)")
-	noGPU := flag.Bool("no-gpu", false, "disable NVIDIA GPU monitoring")
+	noGPU := flag.Bool("no-gpu", false, "disable GPU monitoring")
 	asJSON := flag.Bool("json", false, "print one mini-mode sample as JSON and exit")
 	flag.Parse()
 	log.SetFlags(0)

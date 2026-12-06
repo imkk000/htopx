@@ -54,17 +54,20 @@ func compactUptime(d time.Duration) string {
 }
 
 func (m *Model) miniGPU(half int, d gpu.Device) []string {
-	bars := gpuMeters(m.gpus.Kind, half, d)
+	bars := gpuMeters(half, d)
 	name := d.Name
 	if len(m.gpus.Devices) > 1 {
 		name = strconv.Itoa(d.Index) + ": " + name
 	}
-	if m.gpus.Kind == gpu.KindApple {
+	if d.Kind == gpu.KindApple {
 		status := kv("Ren", fmt.Sprintf("%d%%", d.Renderer)) + "  " + kv("Tiler", fmt.Sprintf("%d%%", d.Tiler))
 		return []string{pair(half, bars[0], status), pair(half, bars[2], paint(cBold, name))}
 	}
 	status := paint(tempColor(float64(d.Temp), 70, 85), fmt.Sprintf("%dC", d.Temp)) + "  " +
-		kv("Pwr", fmt.Sprintf("%.0fW/%.0fW", d.PowerW, d.PowerCapW))
+		kv("Pwr", powerText(d))
+	if d.Kind.DRM() {
+		status += "  " + kv("Core", fmt.Sprintf("%dMHz", d.ClockSM))
+	}
 	if d.HasFan {
 		status += "  " + kv("Fan", fmt.Sprintf("%d%%", d.Fan))
 	}
@@ -147,7 +150,7 @@ func (m *Model) topGPU(procs []*sysinfo.Process, n int) topList {
 	list := topList{title: gpuLabel}
 	for _, e := range entries[:min(n, len(entries))] {
 		value := fmt.Sprintf("%d%%", e.usage.SM)
-		if m.gpus.Kind == gpu.KindNVIDIA {
+		if m.gpus.Kind != gpu.KindApple {
 			value += "/" + humanKiB(e.usage.MemUsed/1024)
 		}
 		list.rows = append(list.rows, topRow{e.proc.Comm, value})

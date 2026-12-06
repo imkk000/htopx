@@ -8,9 +8,18 @@ const (
 	KindNone Kind = iota
 	KindNVIDIA
 	KindApple
+	KindAMD
+	KindIntel
 )
 
+func (k Kind) DRM() bool { return k == KindAMD || k == KindIntel }
+
+func clampPercent(v uint64) uint32 {
+	return uint32(min(v, 100))
+}
+
 type Device struct {
+	Kind        Kind
 	Index       int
 	Name        string
 	BusID       string
@@ -34,6 +43,8 @@ type Device struct {
 	Renderer    uint32
 	Tiler       uint32
 	MemAlloc    uint64
+	GTTUsed     uint64
+	GTTTotal    uint64
 }
 
 type ProcUsage struct {

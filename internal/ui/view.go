@@ -10,12 +10,12 @@ import (
 )
 
 var helpLines = []string{
-	"htopx - htop with NVIDIA GPU monitoring",
+	"htopx - htop with NVIDIA, AMD, Intel and Apple GPU monitoring",
 	"",
 	"CPU bar:  [low-priority/normal/kernel/virt          used%]",
 	"Mem bar:  [used/shared/buffers/cache            used/total]",
 	"Swp bar:  [used/cache                           used/total]",
-	"GPU bars: GPU utilization, VRM memory, PWR power draw/cap",
+	"GPU bars: GPU utilization, VRM memory, PWR power draw/cap (AMD/Intel: GTT shared memory instead of PWR)",
 	"Sensors:  CPU package temp, CPU fan speed, RAM temp (hottest DIMM)",
 	"Net/Dsk:  network rx/tx and disk read/write throughput (physical devices, loopback excluded)",
 	"Net tab:  per interface state, link speed, rx/tx rate and packets/s, totals, errors, drops, addresses",
@@ -33,7 +33,7 @@ var helpLines = []string{
 	"   F9 k: send signal                           F10 q: quit",
 	"",
 	"GPU view columns: GPU index, TYPE (C compute, G graphics), GPU% (SM), MBW% (memory bandwidth),",
-	"ENC%/DEC% (video engines), GMEM (VRAM used by process)",
+	"ENC%/DEC% (video engines), GMEM (VRAM used by process; AMD/Intel: VRAM+GTT), GTIME (AMD/Intel: engine time)",
 	"",
 	"Press any key to return.",
 }

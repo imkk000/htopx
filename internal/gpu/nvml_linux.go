@@ -8,14 +8,14 @@ import (
 	"github.com/NVIDIA/go-nvml/pkg/nvml"
 )
 
-type Monitor struct {
+type nvidiaMonitor struct {
 	devices  []nvml.Device
 	lastSeen []uint64
 	driver   string
 	cuda     string
 }
 
-func Open() (*Monitor, error) {
+func openNVIDIA() (*nvidiaMonitor, error) {
 	if ret := nvml.Init(); ret != nvml.SUCCESS {
 		return nil, fmt.Errorf("nvml init: %w", ret)
 	}
@@ -24,7 +24,7 @@ func Open() (*Monitor, error) {
 		_ = nvml.Shutdown()
 		return nil, fmt.Errorf("nvml device count: %w", ret)
 	}
-	m := &Monitor{lastSeen: make([]uint64, count)}
+	m := &nvidiaMonitor{lastSeen: make([]uint64, count)}
 	for i := range count {
 		d, ret := nvml.DeviceGetHandleByIndex(i)
 		if ret != nvml.SUCCESS {
@@ -43,27 +43,20 @@ func Open() (*Monitor, error) {
 	return m, nil
 }
 
-func (m *Monitor) Close() {
-	if m != nil {
-		_ = nvml.Shutdown()
-	}
+func (*nvidiaMonitor) close() {
+	_ = nvml.Shutdown()
 }
 
-func (m *Monitor) Sample() Snapshot {
-	snap := Snapshot{Procs: make(map[int]ProcUsage)}
-	if m == nil {
-		return snap
-	}
-	snap.Kind, snap.Driver, snap.CUDA = KindNVIDIA, m.driver, m.cuda
+func (m *nvidiaMonitor) sample(snap *Snapshot) {
+	snap.Driver, snap.CUDA = m.driver, m.cuda
 	for i, d := range m.devices {
 		snap.Devices = append(snap.Devices, readDevice(i, d))
 		m.readProcs(i, d, snap.Procs)
 	}
-	return snap
 }
 
 func readDevice(i int, d nvml.Device) Device {
-	dev := Device{Index: i, PState: -1}
+	dev := Device{Kind: KindNVIDIA, Index: i, PState: -1}
 	dev.Name, _ = d.GetName()
 	if pci, ret := d.GetPciInfo(); ret == nvml.SUCCESS {
 		dev.BusID = cString(pci.BusId[:])
@@ -96,7 +89,7 @@ func readDevice(i int, d nvml.Device) Device {
 	return dev
 }
 
-func (m *Monitor) readProcs(i int, d nvml.Device, out map[int]ProcUsage) {
+func (m *nvidiaMonitor) readProcs(i int, d nvml.Device, out map[int]ProcUsage) {
 	add := func(infos []nvml.ProcessInfo, kind string) {
 		for _, info := range infos {
 			pid := int(info.Pid)
@@ -106,7 +99,7 @@ func (m *Monitor) readProcs(i int, d nvml.Device, out map[int]ProcUsage) {
 			case !seen:
 				u.Type = kind
 			case u.Type != kind && !strings.Contains(u.Type, kind):
-				u.Type = "C+G"
+				u.Type = typeComputeGraphics
 			}
 			if info.UsedGpuMemory != ^uint64(0) {
 				u.MemUsed += info.UsedGpuMemory

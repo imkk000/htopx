@@ -106,9 +106,12 @@ func swapMeter(width int, m sysinfo.MemInfo) string {
 	return meter("Swp", 3, width, segs, text)
 }
 
-func gpuMeters(kind gpu.Kind, width int, d gpu.Device) [3]string {
-	if kind == gpu.KindApple {
+func gpuMeters(width int, d gpu.Device) [3]string {
+	switch {
+	case d.Kind == gpu.KindApple:
 		return appleMeters(width, d)
+	case d.Kind.DRM():
+		return drmMeters(width, d)
 	}
 	util := meter("GPU", 3, width, []segment{{pct(float64(d.Util)), cGreen}}, fmt.Sprintf("%d%%", d.Util))
 	vram := meter("VRM", 3, width, []segment{{ratio(d.MemUsed, d.MemTotal), cYellow}},
@@ -126,11 +129,53 @@ func appleMeters(width int, d gpu.Device) [3]string {
 	return [3]string{util, renderer, mem}
 }
 
+func memText(used, total uint64) string {
+	if total == 0 {
+		return humanKiB(used / 1024)
+	}
+	return humanKiB(used/1024) + "/" + humanKiB(total/1024)
+}
+
+func powerText(d gpu.Device) string {
+	if d.PowerCapW > 0 {
+		return fmt.Sprintf("%.0fW/%.0fW", d.PowerW, d.PowerCapW)
+	}
+	return fmt.Sprintf("%.1fW", d.PowerW)
+}
+
+func drmMeters(width int, d gpu.Device) [3]string {
+	util := meter("GPU", 3, width, []segment{{pct(float64(d.Util)), cGreen}}, fmt.Sprintf("%d%%", d.Util))
+	label := "VRM"
+	if d.MemTotal == 0 {
+		label = "MEM"
+	}
+	vram := meter(label, 3, width, []segment{{ratio(d.MemUsed, d.MemTotal), cYellow}}, memText(d.MemUsed, d.MemTotal))
+	if d.GTTTotal == 0 {
+		power := meter("PWR", 3, width, []segment{{d.PowerW / max(d.PowerCapW, 1), cRed}}, powerText(d))
+		return [3]string{util, vram, power}
+	}
+	gtt := meter("GTT", 3, width, []segment{{ratio(d.GTTUsed, d.GTTTotal), cMagenta}}, memText(d.GTTUsed, d.GTTTotal))
+	return [3]string{util, vram, gtt}
+}
+
+func drmInfo(d gpu.Device, name string) [3]string {
+	status := paint(cCyan, "Temp: ") + paint(tempColor(float64(d.Temp), 70, 85), fmt.Sprintf("%dC", d.Temp)) + "  " +
+		kv("Power", powerText(d))
+	if d.HasFan {
+		status += "  " + kv("Fan", fmt.Sprintf("%d%%", d.Fan))
+	}
+	clocks := kv("Core", fmt.Sprintf("%d/%dMHz", d.ClockSM, d.ClockSMMax))
+	if d.ClockMemMax > 0 {
+		clocks += "  " + kv("Mem", fmt.Sprintf("%d/%dMHz", d.ClockMem, d.ClockMemMax))
+	}
+	return [3]string{name, status, clocks}
+}
+
 func kv(k, v string) string { return paint(cCyan, k+": ") + paint(cBold, v) }
 
-func gpuInfo(kind gpu.Kind, d gpu.Device, prefix string) [3]string {
+func gpuInfo(d gpu.Device, prefix string) [3]string {
 	name := paint(cCyan, prefix) + paint(cBold, d.Name)
-	if kind == gpu.KindApple {
+	if d.Kind == gpu.KindApple {
 		if d.Cores > 0 {
 			name += "  " + paint(cDim, strconv.Itoa(d.Cores)+"-core GPU")
 		}
@@ -142,6 +187,9 @@ func gpuInfo(kind gpu.Kind, d gpu.Device, prefix string) [3]string {
 	}
 	if d.BusID != "" {
 		name += "  " + paint(cDim, d.BusID)
+	}
+	if d.Kind.DRM() {
+		return drmInfo(d, name)
 	}
 	fan := "N/A"
 	if d.HasFan {
@@ -286,7 +334,7 @@ func (m *Model) gpuLines(half int) []string {
 		if len(m.gpus.Devices) > 1 {
 			prefix = "GPU " + strconv.Itoa(d.Index) + ": "
 		}
-		bars, info := gpuMeters(m.gpus.Kind, half, d), gpuInfo(m.gpus.Kind, d, prefix)
+		bars, info := gpuMeters(half, d), gpuInfo(d, prefix)
 		for i := range 3 {
 			lines = append(lines, pair(half, bars[i], info[i]))
 		}

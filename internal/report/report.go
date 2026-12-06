@@ -62,11 +62,14 @@ type sensorStats struct {
 }
 
 type gpuStats struct {
+	Kind      string   `json:"kind"`
 	Index     int      `json:"index"`
 	Name      string   `json:"name"`
 	Util      uint32   `json:"util"`
 	MemUsed   uint64   `json:"memUsed"`
 	MemTotal  uint64   `json:"memTotal"`
+	GTTUsed   *uint64  `json:"gttUsed,omitempty"`
+	GTTTotal  *uint64  `json:"gttTotal,omitempty"`
 	Temp      *uint32  `json:"temp,omitempty"`
 	Fan       *uint32  `json:"fan,omitempty"`
 	PowerW    *float64 `json:"powerW,omitempty"`
@@ -127,7 +130,7 @@ func Build(snap sysinfo.Snapshot, gpus gpu.Snapshot, now time.Time) Report {
 		GPUs:    make([]gpuStats, 0, len(gpus.Devices)),
 	}
 	for _, d := range gpus.Devices {
-		r.GPUs = append(r.GPUs, device(gpus.Kind, d))
+		r.GPUs = append(r.GPUs, device(d))
 	}
 	self := os.Getpid()
 	procs := make([]*sysinfo.Process, 0, len(snap.Procs))
@@ -164,20 +167,30 @@ func kindName(k gpu.Kind) string {
 		return "nvidia"
 	case gpu.KindApple:
 		return "apple"
+	case gpu.KindAMD:
+		return "amd"
+	case gpu.KindIntel:
+		return "intel"
 	default:
 		return "none"
 	}
 }
 
-func device(kind gpu.Kind, d gpu.Device) gpuStats {
-	g := gpuStats{Index: d.Index, Name: d.Name, Util: d.Util, MemUsed: d.MemUsed, MemTotal: d.MemTotal}
-	if kind == gpu.KindNVIDIA {
-		g.Temp = &d.Temp
-		g.PowerW = &d.PowerW
+func device(d gpu.Device) gpuStats {
+	g := gpuStats{Kind: kindName(d.Kind), Index: d.Index, Name: d.Name, Util: d.Util, MemUsed: d.MemUsed, MemTotal: d.MemTotal}
+	if d.Kind == gpu.KindApple {
+		return g
+	}
+	g.Temp = &d.Temp
+	g.PowerW = &d.PowerW
+	if d.PowerCapW > 0 {
 		g.PowerCapW = &d.PowerCapW
-		if d.HasFan {
-			g.Fan = &d.Fan
-		}
+	}
+	if d.HasFan {
+		g.Fan = &d.Fan
+	}
+	if d.GTTTotal > 0 {
+		g.GTTUsed, g.GTTTotal = &d.GTTUsed, &d.GTTTotal
 	}
 	return g
 }

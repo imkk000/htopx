@@ -75,6 +75,7 @@ func (m *Monitor) devices() []Device {
 			stats[string(match[1])], _ = strconv.ParseUint(string(match[2]), 10, 64)
 		}
 		d := Device{
+			Kind:     KindApple,
 			Index:    len(devices),
 			Name:     "Apple GPU",
 			PState:   -1,
@@ -124,8 +125,4 @@ func (m *Monitor) readProcs(out map[int]ProcUsage) {
 		out[pid] = u
 	}
 	m.prevTime, m.prevAt = totals, now
-}
-
-func clampPercent(v uint64) uint32 {
-	return uint32(min(v, 100))
 }
